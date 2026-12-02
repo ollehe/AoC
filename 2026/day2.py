@@ -33,14 +33,15 @@ class Robot:
 
 if __name__ == "__main__":
     test_bot = Robot(waypoints="roygbv", position=0, program="roygbv")
-    print("Test bot with program roygbv")
+    print("Test bot with program roygbv", test_bot.run_program())
     test_bot = Robot(waypoints="roygbv", position=0, program="vbgyor")
-    print("Test bot with program vbgyor")
-    test_bot_1 = Robot(waypoints="roygbv", position=0, program="vvvvvv")
-    print("Test bot with program vvvvvv")
+    print("Test bot with program vbgyor", test_bot.run_program())
+    test_bot = Robot(waypoints="roygbv", position=0, program="vvvvvv")
+    print("Test bot with program vvvvvv", test_bot.run_program())
 
     program: str = ""
     with open("input.txt") as f:
-        program = f.readline()
+        program = f.readline().strip()
 
     rob = Robot(waypoints="roygbv", position=0, program=program)
+    print("Part 1: ", rob.run_program())
