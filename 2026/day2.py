@@ -30,6 +30,14 @@ class Robot:
 
         return total_number_of_steps
 
+    def compute_longest(self) -> int:
+        """
+        Optimal config is rvbgyo (consume all rs first, then vs then bs and so on...)
+        Simple counting yields:
+        6*(number of rs+number of vs + ... + number of os - 5(this is because of the 5 jumps)) + 5 = 6N-5 where N is the program length
+        """
+        return 6 * len(self.program) - 5
+
 
 if __name__ == "__main__":
     test_bot = Robot(waypoints="roygbv", position=0, program="roygbv")
@@ -45,3 +53,13 @@ if __name__ == "__main__":
 
     rob = Robot(waypoints="roygbv", position=0, program=program)
     print("Part 1: ", rob.run_program())
+
+    test_bot = Robot(waypoints="roygbv", position=0, program="vrvbvg")
+    print("Test bot with program vrvbvg", test_bot.compute_longest())
+    test_bot = Robot(waypoints="roygbv", position=0, program="groovyyoyo")
+    print("Test bot with program groovyyoyo", test_bot.compute_longest())
+    test_bot = Robot(waypoints="roygbv", position=0, program="roygbvroygbvroygbv")
+    print("Test bot with program roygbvroygbvroygbv", test_bot.compute_longest())
+
+    rob = Robot(waypoints="roygbv", position=0, program=program)
+    print("Part 2: ", rob.compute_longest())
