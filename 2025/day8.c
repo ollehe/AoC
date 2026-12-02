@@ -93,36 +93,6 @@ static void parseInput(char **data, uint64_t rows, JunctionBox **boxes)
 	}
 }
 
-static void printJunctionBoxes(JunctionBox *box, uint64_t rows)
-{
-	for (uint64_t i = 0; i < rows; i++) {
-		printf("Junctionbox %zu: (%lld, %lld, %lld)\n", i, box[i].x,
-		       box[i].y, box[i].z);
-	}
-}
-
-static void printEdges(Edge *edges, uint64_t numberOfEdges)
-{
-	for (uint64_t i = 0; i < numberOfEdges; i++) {
-		printf("Edge %zu: (%zu, %zu) weight %zu\n", i, edges[i].a,
-		       edges[i].b, edges[i].weight);
-	}
-}
-static void printCircuit(Circuit *circuit)
-{
-	printf("Circuit %zu. Size %zu\n", circuit->id, circuit->size);
-	for (uint64_t i = 0; i < circuit->size; i++) {
-		printf("Box Id: %zu\n", circuit->boxIds[i]);
-	}
-}
-
-static void printGraph(JunctionBox *coordinates, uint64_t rows, Edge *edges,
-		       uint64_t numberOfEdges)
-{
-	printJunctionBoxes(coordinates, rows);
-	printEdges(edges, numberOfEdges);
-}
-
 static uint64_t squaredEuclideanDistance(const JunctionBox *u,
 					 const JunctionBox *w)
 {
@@ -247,18 +217,16 @@ static void mergeCircuits(Circuit *circuits, uint64_t *numberOfCircuits,
 				circuits[largerIndex].boxIds[i];
 		}
 	}
-	free(circuits[largerIndex].boxIds);
-	circuits[largerIndex].boxIds = NULL;
-	circuits[largerIndex].size = 0;
+	// Keep the merged circuit's buffer for reuse as the next free slot
+	JunctionBoxIndex *spare = circuits[largerIndex].boxIds;
 
 	// Shift the remaining circuits to the left to fill the gap
 	for (uint64_t i = largerIndex; i < *numberOfCircuits - 1; i++) {
 		circuits[i] = circuits[i + 1];
-		circuits[i + 1].boxIds = NULL;
-		circuits[i + 1].size = 0;
 	}
+	circuits[*numberOfCircuits - 1].boxIds = spare;
+	circuits[*numberOfCircuits - 1].size = 0;
 	(*numberOfCircuits)--;
-	// Free the memory of the merged circuit
 }
 
 static Circuit *allocateCircuits(uint64_t numberOfCircuits,
@@ -284,13 +252,34 @@ static Circuit *allocateCircuits(uint64_t numberOfCircuits,
 	return circuits;
 }
 
-static void connectJunctionBoxes(uint64_t numberOfConnections, Edge *edges,
-				 uint64_t numberOfEdges,
-				 JunctionBox *junctionBoxes,
-				 uint64_t numberOfJunctionBoxes)
+// Product of the three largest circuit sizes (unconnected boxes count as 1)
+static uint64_t productOfLargestCircuits(Circuit *circuits,
+					 uint64_t numberOfCircuits)
+{
+	uint64_t top[3] = { 1, 1, 1 };
+	for (uint64_t i = 0; i < numberOfCircuits; i++) {
+		uint64_t size = circuits[i].size;
+		if (size > top[0]) {
+			top[2] = top[1];
+			top[1] = top[0];
+			top[0] = size;
+		} else if (size > top[1]) {
+			top[2] = top[1];
+			top[1] = size;
+		} else if (size > top[2]) {
+			top[2] = size;
+		}
+	}
+	return top[0] * top[1] * top[2];
+}
+
+static uint64_t connectJunctionBoxes(uint64_t numberOfConnections, Edge *edges,
+				     uint64_t numberOfEdges,
+				     JunctionBox *junctionBoxes,
+				     uint64_t numberOfJunctionBoxes)
 {
 	if (numberOfConnections >= numberOfEdges) {
-		return;
+		return 0;
 	}
 	uint64_t totalNumberOfCircuits = numberOfConnections + 1;
 	Circuit *circuits = allocateCircuits(totalNumberOfCircuits,
@@ -309,8 +298,6 @@ static void connectJunctionBoxes(uint64_t numberOfConnections, Edge *edges,
 		index = 0;
 		for (uint64_t j = 0; j < numberOfActiveCircuits; j++) {
 			if (included(&circuits[j], &edges[i])) {
-				printf("Edge %zu is already contained in circuit %zu\n",
-				       i, j);
 				added = true;
 				break;
 			} else if (intersects(&circuits[j], &edges[i])) {
@@ -318,7 +305,6 @@ static void connectJunctionBoxes(uint64_t numberOfConnections, Edge *edges,
 				added = true;
 				// An edge can only be part of at most two circuits
 				addedCircuitIndices[index++] = j;
-				printf("Index %d\n", index);
 			}
 		}
 		// If neither happens, we "create" a new active circuit by adding it to the last circuit.
@@ -327,21 +313,83 @@ static void connectJunctionBoxes(uint64_t numberOfConnections, Edge *edges,
 			numberOfActiveCircuits++;
 		} else if (index == 2) {
 			// If the edge is part of two circuits, merge them
-			printf("Merging circuits %zu and %zu\n",
-			       addedCircuitIndices[0], addedCircuitIndices[1]);
 			mergeCircuits(circuits, &numberOfActiveCircuits,
 				      addedCircuitIndices);
 		}
 	}
 
+	uint64_t product =
+		productOfLargestCircuits(circuits, numberOfActiveCircuits);
+
 	// Free circuits
 	for (uint64_t i = 0; i < totalNumberOfCircuits; i++) {
-		printCircuit(&circuits[i]);
 		free(circuits[i].boxIds);
 		circuits[i].boxIds = NULL;
 		circuits[i].size = 0;
 	}
 	free(circuits);
+	return product;
+}
+
+// Union-find over junction box indices
+static uint64_t findRoot(uint64_t *parent, uint64_t x)
+{
+	while (parent[x] != x) {
+		parent[x] = parent[parent[x]]; // Path halving
+		x = parent[x];
+	}
+	return x;
+}
+
+// Returns true if a and b were in different sets
+static bool unite(uint64_t *parent, uint64_t *size, uint64_t a, uint64_t b)
+{
+	a = findRoot(parent, a);
+	b = findRoot(parent, b);
+	if (a == b) {
+		return false;
+	}
+	if (size[a] < size[b]) {
+		uint64_t tmp = a;
+		a = b;
+		b = tmp;
+	}
+	parent[b] = a;
+	size[a] += size[b];
+	return true;
+}
+
+// Connect edges until one circuit remains, return product of last X coords
+static long long connectAll(Edge *edges, uint64_t numberOfEdges,
+			    JunctionBox *junctionBoxes,
+			    uint64_t numberOfJunctionBoxes)
+{
+	uint64_t *parent = malloc(numberOfJunctionBoxes * sizeof(uint64_t));
+	uint64_t *size = malloc(numberOfJunctionBoxes * sizeof(uint64_t));
+	if (parent == NULL || size == NULL) {
+		perror("Error allocating memory");
+		exit(EXIT_FAILURE);
+	}
+	for (uint64_t i = 0; i < numberOfJunctionBoxes; i++) {
+		parent[i] = i;
+		size[i] = 1;
+	}
+
+	uint64_t numberOfCircuits = numberOfJunctionBoxes;
+	long long result = 0;
+	for (uint64_t i = 0; i < numberOfEdges && numberOfCircuits > 1; i++) {
+		if (!unite(parent, size, edges[i].a, edges[i].b)) {
+			continue;
+		}
+		numberOfCircuits--;
+		if (numberOfCircuits == 1) {
+			result = junctionBoxes[edges[i].a].x *
+				 junctionBoxes[edges[i].b].x;
+		}
+	}
+	free(parent);
+	free(size);
+	return result;
 }
 
 int main(void)
@@ -361,7 +409,10 @@ int main(void)
 	uint64_t numberOfEdges;
 	computeEdges(boxes, rows, &edges, &numberOfEdges);
 	// Form connections
-	connectJunctionBoxes(1000, edges, numberOfEdges, boxes, rows);
+	uint64_t product =
+		connectJunctionBoxes(1000, edges, numberOfEdges, boxes, rows);
+	printf("Part 1: %zu\n", product);
+	printf("Part 2: %lld\n", connectAll(edges, numberOfEdges, boxes, rows));
 	// Free memory
 	free(boxes);
 	free(edges);
