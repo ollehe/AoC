@@ -34,7 +34,7 @@ class Robot:
         """
         Optimal config is rvbgyo (consume all rs first, then vs then bs and so on...)
         Simple counting yields:
-        6*(number of rs+number of vs + ... + number of os - 5(this is because of the 5 jumps)) + 5 = 6N-5 where N is the program length
+        6*(number of rs+number of vs + ... + number of os - 5(this is because of the 5 jumps)) + 5*5 = 6N-5 where N is the program length
         """
         return 6 * len(self.program) - 5
 
